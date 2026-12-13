@@ -26,6 +26,7 @@ constexpr std::array<uint16_t, std::to_underlying(Version::COUNT)> Make_total_co
                 result[i] -= 36;
             }
         }
+        result[i] /= 8;
     }
 
     return result;

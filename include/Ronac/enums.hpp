@@ -1,10 +1,12 @@
 #ifndef RONAC_ENUMS_HPP
 #define RONAC_ENUMS_HPP
 
+#include <cstdint>
+
 namespace ronac
 {
 
-enum Mode
+enum Mode: uint8_t
 {
     ECI =               0b0111,
     NUMERIC =           0b0001,
@@ -15,19 +17,33 @@ enum Mode
     TERMINATOR =        0b0000,
 };
 
-enum class Version
+enum class Version: uint8_t
 {
     V_1 = 0,
     COUNT,
 };
 
-enum class Error_correction_level
+enum class Error_correction_level: uint8_t
 {
-    LOW = 0,
-    MEDIUM = 1,
-    QUARTER = 2,
-    HIGH = 3,
-    COUNT = 4
+    LOW      = 0b001,
+    MEDIUM   = 0b000,
+    QUARTER  = 0b011,
+    HIGH     = 0b010,
+    COUNT    = 0b100
+};
+
+enum class Mask_type: uint8_t
+{
+    FRED     = 0b000,
+    ROWS     = 0b001,
+    COULMNS  = 0b010,
+    DIAGONAL = 0b011,
+    CHESS    = 0b100,
+    CROSSES  = 0b101,
+    EYES     = 0b110,
+    PUZZLES  = 0b111
+
+
 };
 
 }

@@ -2,6 +2,8 @@
 #include <Ronac/g_genetator.hpp>
 #include <iostream>
 #include <bitset>
+#include <cassert>
+#include <string>
 
 using namespace ronac;
 
@@ -9,10 +11,12 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
 {
     this->error_correction_level = error_correction_level;
 
-    auto bytes = Convert_message(message);
+    auto bytes = Convert_message_into_bytes(message);
 
     Select_version(bytes);
     Add_error_correction_codes(bytes);
+
+    auto format_information = Make_format_information();
 
     code.clear();
     code.resize( 21 + (std::to_underlying(version) * 4), std::vector<bool>(21 + (std::to_underlying(version) * 4), false) );
@@ -20,13 +24,18 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
     is_inmutable.clear();
     is_inmutable.resize( 21 + (std::to_underlying(version) * 4), std::vector<bool>(21 + (std::to_underlying(version) * 4), false) );
 
-    Add_finder_patterns();
-    Add_timing_pattern();
+    Place_finder_patterns_on_matrix();
+    Place_timing_pattern_on_matrix();
+    Place_most_important_bit_on_matrix();
+    Place_format_information_on_matrix(format_information);
+
+    Place_bytes_on_matrix(bytes);
+    Xor_matrix_with_mask();
 
     return code;
 }
 
-std::vector<uint8_t> ronac::Qr_generator::Convert_message(const std::string & message)
+std::vector<uint8_t> ronac::Qr_generator::Convert_message_into_bytes(const std::string & message)
 {
     uint16_t data_blocks_amount = total_codewords_count_table[std::to_underlying(version)] - error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
 
@@ -55,25 +64,22 @@ std::vector<uint8_t> ronac::Qr_generator::Convert_message(const std::string & me
         byte |= ((bytes_tmp[i] & high) >> 4);
 
         bytes.push_back( byte );
-        std::clog << static_cast<uint32_t>(byte) << " ";
     }
-
-    std::clog << '\n' << bytes.size() << "\n";
 
     bool fill_mode{true};
     for(std::size_t i{bytes.size()}; i < data_blocks_amount; i++)
     {
         bytes.push_back( (fill_mode)? 0b11101100 : 0b00010001 );
+
+        fill_mode = !fill_mode;
     }
-    ///@todo Too big size. Fix this moron!
-    std::clog << "\nSize: " << bytes.size() << '\n';
 
     return bytes;
 }
 
 void ronac::Qr_generator::Select_version(const std::vector<uint8_t> & bytes)
 {
-    for(uint16_t ver{}; ver < std::to_underlying(Version::COUNT); ver++)
+    for(uint8_t ver{}; ver < std::to_underlying(Version::COUNT); ver++)
     {
         if((total_codewords_count_table[ver] - error_correction_blocks_count_table[ver][ std::to_underlying(error_correction_level) ]) >= bytes.size() )
         {
@@ -93,6 +99,8 @@ void ronac::Qr_generator::Add_error_correction_codes(std::vector<uint8_t> & byte
     std::vector<GF_var> buf{};
     buf.reserve(data_blocks_amount + error_codes_amount);
     bytes.reserve(data_blocks_amount + error_codes_amount);
+
+    assert(bytes.size() == data_blocks_amount);
 
     for(uint16_t i{}; i < error_codes_amount; i++)
     {
@@ -124,16 +132,45 @@ void ronac::Qr_generator::Add_error_correction_codes(std::vector<uint8_t> & byte
     {
         bytes[i] = buf[i];
     }
-
-    std::clog << '\n';
-    for(uint16_t i{}; i < bytes.size(); i++)
-    {
-        std::clog << static_cast<uint32_t>(bytes[i]) << " ";
-    }
-    std::clog << '\n';
 }
 
-void ronac::Qr_generator::Add_finder_patterns()
+std::bitset<15> ronac::Qr_generator::Make_format_information()
+{
+    std::bitset<15> format_information{};
+
+    std::bitset<2> error_correcton_level = std::to_underlying(error_correction_level);
+    std::bitset<3> mask_type = std::to_underlying(this->mask_type);
+
+    for(uint32_t i{13}; i <= 14; i++)
+    {
+        format_information[i] = error_correcton_level[i - 13 ];
+    }
+    for(uint32_t i{10}; i <= 12; i++)
+    {
+        format_information[i] = mask_type[i - 10];
+    }
+
+    uint16_t value = format_information.to_ulong();
+
+    while(std::bit_width(value) > 10)
+    {
+
+        value ^=  (format_information_xor_number_1 << (std::bit_width(value) - 11));
+    }
+
+    std::bitset<10> error_correction_codes{value};
+
+    for(uint32_t i{}; i < 10; i++)
+    {
+        format_information[i] = error_correction_codes[i];
+    }
+
+    format_information ^= format_information_xor_number_2;
+
+    return format_information;
+}
+
+void ronac::Qr_generator::Place_finder_patterns_on_matrix()
 {
     auto code_size = code.size();
 
@@ -141,13 +178,14 @@ void ronac::Qr_generator::Add_finder_patterns()
     {
         for(std::size_t j{0}; j < 7; j++)
         {
+            is_inmutable[i][j] = true;
+
             if(i == 1 && (j > 0 && j < 6)) continue;
             if(i == 5 && (j > 0 && j < 6)) continue;
             if(j == 1 && (i > 0 && i < 6)) continue;
             if(j == 5 && (i > 0 && i < 6)) continue;
 
             code[i][j] = true;
-            is_inmutable[i][j] = true;
         }
     }
 
@@ -161,19 +199,20 @@ void ronac::Qr_generator::Add_finder_patterns()
     {
         for(std::size_t j{code_size - 7}; j < code_size; j++)
         {
+            is_inmutable[i][j] = true;
+
             if(i == 1 && (j > code_size - 7 && j < code_size - 1)) continue;
             if(i == 5 && (j > code_size - 7 && j < code_size - 1)) continue;
             if(j == code_size - 6 && (i > 0 && i < 6)) continue;
             if(j == code_size - 2 && (i > 0 && i < 6)) continue;
 
             code[i][j] = true;
-            is_inmutable[i][j] = true;
         }
     }
 
     for(std::size_t i{}; i <= 7; i++)
     {
-        is_inmutable[code_size - (8-i)][i] = true;
+        is_inmutable[7][code_size - (8-i)] = true;
         is_inmutable[i][code_size - 8] = true;
     }
 
@@ -181,36 +220,209 @@ void ronac::Qr_generator::Add_finder_patterns()
     {
         for(std::size_t j{0}; j < 7; j++)
         {
+            is_inmutable[i][j] = true;
+
             if(i == code_size - 6 && (j > 0 && j < 6)) continue;
             if(i == code_size - 2 && (j > 0 && j < 6)) continue;
             if(j == 1 && (i > code_size - 7 && i < code_size - 1)) continue;
             if(j == 5 && (i > code_size - 7 && i < code_size - 1)) continue;
 
             code[i][j] = true;
-            is_inmutable[i][j] = true;
         }
     }
 
     for(std::size_t i{}; i <= 7; i++)
     {
         is_inmutable[code_size - 8][i] = true;
-        is_inmutable[i][code_size - (8-i)] = true;
+        is_inmutable[code_size - (8-i)][7] = true;
     }
 }
 
-void ronac::Qr_generator::Add_timing_pattern()
+void ronac::Qr_generator::Place_timing_pattern_on_matrix()
 {
     auto code_size = code.size();
 
-    for(std::size_t i{6}; i < code_size; i += 2)
+    for(std::size_t i{6}; i < code_size; i++)
     {
-        code[i][6] = true;
+        if(i % 2 == 0)
+        {
+            code[i][6] = true;
+        }
+
         is_inmutable[i][6] = true;
     }
 
-    for(std::size_t j{6}; j < code_size; j += 2)
+    for(std::size_t j{6}; j < code_size; j ++)
     {
-        code[6][j] = true;
+        if(j % 2 == 0)
+        {
+            code[6][j] = true;
+        }
+
         is_inmutable[6][j] = true;
     }
 }
+
+void ronac::Qr_generator::Place_most_important_bit_on_matrix()
+{
+    code[4 * (std::to_underlying(version) + 1) + 9][8] = true;
+    is_inmutable[4 * (std::to_underlying(version) + 1) + 9][8] = true;
+}
+
+void ronac::Qr_generator::Place_format_information_on_matrix(const std::bitset<15> & format_information)
+{
+    auto code_size = code.size();
+
+    for(uint16_t i{}; i <= 5; i++)
+    {
+        code[i][8] = format_information[i];
+
+        is_inmutable[i][8] = true;
+    }
+    for(uint16_t i{7}; i <= 8; i++)
+    {
+        code[i][8] = format_information[i - 1];
+
+        is_inmutable[i][8] = true;
+    }
+
+    for(uint16_t i{}; i < 2; i++)
+    {
+        code[8][8 - i] = format_information[7 + i];
+
+        is_inmutable[8][8 - i] = true;
+    }
+    for(uint16_t i{3}; i <= 8; i++)
+    {
+        code[8][8 - i] = format_information[7 + i - 1];
+
+        is_inmutable[8][8 - i] = true;
+    }
+
+    for(uint16_t i{}; i < 8; i++)
+    {
+        code[8][code_size - 1 - i] = format_information[i];
+        is_inmutable[8][code_size - 1 - i] = true;
+    }
+    for(uint16_t i{}; i < 7; i++)
+    {
+        code[code_size - 1 - i][8] = format_information[14 - i];
+        is_inmutable[code_size - 1 - i][8] = true;
+    }
+}
+
+void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & bytes)
+{
+    enum Direction
+    {
+        UP,
+        DOWN,
+    } current_direction{UP};
+
+    enum Side
+    {
+        LEFT,
+        RIGHT
+    } current_side{RIGHT};
+
+    int32_t matrix_size = code.size();
+    int32_t right_y{matrix_size}, right_x{ matrix_size + 1 };
+
+    uint32_t byte_index{};
+    current_side = RIGHT;
+    while(byte_index < bytes.size())
+    {
+        std::bitset<8> word = bytes[byte_index];
+
+        int32_t bit_index{word.size() - 1};
+        while(bit_index >= 0)
+        {
+            if(right_y >= matrix_size)
+            {
+                current_direction = UP;
+                right_y--;
+                right_x -= 2;
+
+                if(right_x == 6)
+                {
+                    right_x--;
+                }
+            }
+
+            if(right_y < 0)
+            {
+                current_direction = DOWN;
+                right_y++;
+                right_x -= 2;
+
+                if(right_x == 6)
+                {
+                    right_x--;
+                }
+            }
+
+            if(current_side == LEFT)
+            {
+                if(!is_inmutable[right_y][right_x - 1])
+                {
+                    code[right_y][right_x-1] = word[bit_index];
+                    bit_index--;
+                }
+
+                (current_direction == UP)? right_y-- : right_y++;
+                current_side = RIGHT;
+            }
+            else
+            {
+
+                if(!is_inmutable[right_y][right_x])
+                {
+                    code[right_y][right_x] = word[bit_index];
+                    bit_index--;
+                }
+
+                current_side = LEFT;
+            }
+        }
+
+        byte_index++;
+    }
+}
+
+void ronac::Qr_generator::Xor_matrix_with_mask()
+{
+    auto code_size = code.size();
+
+    for(uint32_t i{}; i < code_size; i++)
+    {
+        for(uint32_t j{}; j < code_size; j++)
+        {
+            if(is_inmutable[i][j])
+            {
+                continue;
+            }
+
+            code[i][j] = code[i][j] ^ ((i % 2 == 0)? 1 : 0);
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
