@@ -20,6 +20,11 @@ enum Mode: uint8_t
 enum class Version: uint8_t
 {
     V_1 = 0,
+    V_2 = 1,
+    V_3 = 2,
+    V_4 = 3,
+    V_5 = 4,
+    V_6 = 5,
     COUNT,
 };
 

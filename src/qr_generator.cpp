@@ -12,8 +12,9 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
     this->error_correction_level = error_correction_level;
 
     auto bytes = Convert_message_into_bytes(message);
-
     Select_version(bytes);
+    Add_padding_bytes(bytes);
+
     Add_error_correction_codes(bytes);
 
     auto format_information = Make_format_information();
@@ -26,6 +27,7 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
 
     Place_finder_patterns_on_matrix();
     Place_timing_pattern_on_matrix();
+    Place_alignment_patterns_on_matrix();
     Place_most_important_bit_on_matrix();
     Place_format_information_on_matrix(format_information);
 
@@ -37,10 +39,7 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
 
 std::vector<uint8_t> ronac::Qr_generator::Convert_message_into_bytes(const std::string & message)
 {
-    uint16_t data_blocks_amount = total_codewords_count_table[std::to_underlying(version)] - error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
-
     std::vector<uint8_t> bytes_tmp{}, bytes{};
-    bytes_tmp.reserve(data_blocks_amount + 1);
 
     Mode mode{BYTE};
     bytes_tmp.push_back(mode);
@@ -66,14 +65,6 @@ std::vector<uint8_t> ronac::Qr_generator::Convert_message_into_bytes(const std::
         bytes.push_back( byte );
     }
 
-    bool fill_mode{true};
-    for(std::size_t i{bytes.size()}; i < data_blocks_amount; i++)
-    {
-        bytes.push_back( (fill_mode)? 0b11101100 : 0b00010001 );
-
-        fill_mode = !fill_mode;
-    }
-
     return bytes;
 }
 
@@ -81,7 +72,7 @@ void ronac::Qr_generator::Select_version(const std::vector<uint8_t> & bytes)
 {
     for(uint8_t ver{}; ver < std::to_underlying(Version::COUNT); ver++)
     {
-        if((total_codewords_count_table[ver] - error_correction_blocks_count_table[ver][ std::to_underlying(error_correction_level) ]) >= bytes.size() )
+        if((total_codewords_count_table[ver] - error_correction_codewords_count_table[ver][ std::to_underlying(error_correction_level) ]) >= bytes.size() )
         {
             version = Version{ver};
             return;
@@ -89,9 +80,25 @@ void ronac::Qr_generator::Select_version(const std::vector<uint8_t> & bytes)
     }
 }
 
+void ronac::Qr_generator::Add_padding_bytes(std::vector<uint8_t> & bytes)
+{
+    uint16_t data_blocks_amount = total_codewords_count_table[std::to_underlying(version)] - error_correction_codewords_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+
+    bytes.reserve(data_blocks_amount + 1);
+
+    bool fill_mode{true};
+    for(std::size_t i{bytes.size()}; i < data_blocks_amount; i++)
+    {
+        bytes.push_back( (fill_mode)? 0b11101100 : 0b00010001 );
+
+        fill_mode = !fill_mode;
+    }
+}
+
+
 void ronac::Qr_generator::Add_error_correction_codes(std::vector<uint8_t> & bytes)
 {
-    uint16_t error_codes_amount = error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+    uint16_t error_codes_amount = error_correction_codewords_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
     uint16_t data_blocks_amount = total_codewords_count_table[std::to_underlying(version)] - error_codes_amount;
 
     auto g = G_generator::Generate_G(error_codes_amount);
@@ -263,6 +270,45 @@ void ronac::Qr_generator::Place_timing_pattern_on_matrix()
     }
 }
 
+void ronac::Qr_generator::Place_alignment_patterns_on_matrix()
+{
+    auto info = align_patterns_info_table[std::to_underlying(version)];
+
+    for(uint32_t i{}; i < info.patterns_coordinates_amount; i++)
+    {
+        for(uint32_t j{}; j < info.patterns_coordinates_amount; j++)
+        {
+            if(!is_inmutable[info.pattern_coordinates[i]][info.pattern_coordinates[j]])
+            {
+                auto center_y = info.pattern_coordinates[i];
+                auto center_x = info.pattern_coordinates[j];
+
+                code[center_y][center_x] = true;
+
+                for(uint32_t y{center_y - 2}; y <= center_y + 2; y++)
+                {
+                    code[y][center_x - 2] = true;
+                    code[y][center_x + 2] = true;
+                }
+                for(uint32_t x{center_x - 2}; x <= center_x + 2; x++)
+                {
+                    code[center_y - 2][x] = true;
+                    code[center_y + 2][x] = true;
+                }
+
+                for(uint32_t y{center_y - 2}; y <= center_y + 2; y++)
+                {
+                    for(uint32_t x{center_x - 2}; x <= center_x + 2; x++)
+                    {
+                        is_inmutable[y][x] = true;
+                    }
+                }
+            }
+        }
+    }
+
+}
+
 void ronac::Qr_generator::Place_most_important_bit_on_matrix()
 {
     code[4 * (std::to_underlying(version) + 1) + 9][8] = true;
@@ -392,6 +438,7 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
 void ronac::Qr_generator::Xor_matrix_with_mask()
 {
     auto code_size = code.size();
+    auto condiction = Get_xor_condiction_for_mask_type(mask_type);
 
     for(uint32_t i{}; i < code_size; i++)
     {
@@ -402,25 +449,35 @@ void ronac::Qr_generator::Xor_matrix_with_mask()
                 continue;
             }
 
-            code[i][j] = code[i][j] ^ ((i % 2 == 0)? 1 : 0);
+            code[i][j] = code[i][j] ^ ( (condiction(i, j))? 1 : 0);
         }
     }
 }
 
+std::function<bool(int i, int j)> ronac::Qr_generator::Get_xor_condiction_for_mask_type(Mask_type mask_type)
+{
+    switch(mask_type)
+    {
+        case Mask_type::FRED:
+                return [](int i, int j){return (i + j) % 2 == 0;};
+        case Mask_type::ROWS:
+                return [](int i, int j){return i % 2 == 0;};
+        case Mask_type::COULMNS:
+                return [](int i, int j){return j % 3 == 0;};
+        case Mask_type::DIAGONAL:
+                return [](int i, int j){return (i + j) % 3 == 0;};
+        case Mask_type::CHESS:
+            return [](int i, int j){return ( (i / 2) + (j / 3) ) % 2 == 0;};
+        case Mask_type::CROSSES:
+            return [](int i, int j){return ( ((i * j) % 2) + ((i * j) % 3) ) == 0;};
+        case Mask_type::EYES:
+            return [](int i, int j){return (((i * j) % 2) + ((i * j) % 3)) % 2 == 0;};
+        case Mask_type::PUZZLES:
+            return [](int i, int j){return (((i + j) % 2) + ((i * j) % 3)) % 2 == 0;};
+    }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
+    return [](int i, int j){return true;};
+}
 
 
 

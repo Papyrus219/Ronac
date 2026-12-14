@@ -1,52 +1,74 @@
 #include <iostream>
 #include <array>
+#include <string>
+#include <cstring>
 #include <cstdint>
 #include <Ronac/qr_generator.hpp>
 
 int main(int argc, char **argv)
 {
-/*
-    std::vector<GF_var> buf{};
-    constexpr auto g_10 = G_generator::Generate_G<10>();
-
-    uint16_t x{};
-    for(uint32_t i{}; i < 26; i++)
-    {
-        std::cin >> x;
-        buf.push_back(x);
-    }
-
-    for(uint32_t step{}; step < 16; step++)
-    {
-        auto lead = buf[step];
-        if(lead == 0)
-        {
-            continue;
-        }
-
-        for(uint32_t i{}; i < 11; i++)
-        {
-            GF_var iloczyn = (g_10[i] * lead);
-
-            buf[step + i] = (buf[step + i] + iloczyn);
-        }
-    }
-
-    std::vector<GF_var> result{};
-    for(std::size_t i{buf.size() - 10}; i < buf.size(); i++)
-    {
-        result.push_back(buf[i]);
-    }
-    std::cout << "Result: ";
-    for(auto x : result)
-    {
-         std::cout << static_cast<uint32_t>(x) << " ";
-    }
-    std::cout << '\n';
-    */
-
     ronac::Qr_generator generator{};
-    auto code = generator.Generate_qr_code("Siema Eniu!", ronac::Error_correction_level::MEDIUM);
+    std::string message{};
+    ronac::Error_correction_level error_correction_level = ronac::Error_correction_level::MEDIUM;
+
+    for(uint32_t i{1}; i < argc; i++)
+    {
+        if(std::strcmp(argv[i], "-m") == 0)
+        {
+            if(argc <= i + 1)
+            {
+                std::cerr << "ERROR::Missing message argument!\n";
+                return -1;
+            }
+
+            message = argv[i + 1];
+            i++;
+        }
+        else if(std::strcmp(argv[i], "-e") == 0)
+        {
+            if(argc <= i + 1)
+            {
+                std::cerr << "ERROR::Missing error correction level argument!\n";
+                return -1;
+            }
+
+            switch(argv[i + 1][0])
+            {
+                case 'L':
+                case 'l':
+                    error_correction_level = ronac::Error_correction_level::LOW;
+                    break;
+                case 'M':
+                case 'm':
+                    error_correction_level = ronac::Error_correction_level::MEDIUM;
+                    break;
+                case 'Q':
+                case 'q':
+                    error_correction_level = ronac::Error_correction_level::QUARTER;
+                    break;
+                case 'H':
+                case 'h':
+                    error_correction_level = ronac::Error_correction_level::HIGH;
+                    break;
+                default:
+                    std::cerr << "ERROR::Unknown error correction level.\n";
+                    break;
+            }
+            i++;
+        }
+        else if(i == 1)
+        {
+            message = argv[i];
+        }
+    }
+
+    if(message == "")
+    {
+        std::cerr << "ERROR::Missing message argument!\n";
+        return - 1;
+    }
+
+    auto code = generator.Generate_qr_code(message, error_correction_level);
 
     const char * black = "\033[40m  \033[0m";
     const char * white = "\033[47m  \033[0m";
