@@ -26,7 +26,7 @@ private:
 
     void Add_padding_bytes(std::vector<uint8_t> & bytes);
 
-    void Add_error_correction_codes(std::vector<uint8_t> & bytes);
+    std::vector<uint8_t> Make_error_correction_codes(const std::vector<uint8_t> & bytes);
     std::bitset<15> Make_format_information();
 
     void Place_finder_patterns_on_matrix();

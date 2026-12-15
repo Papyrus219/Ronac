@@ -15,8 +15,6 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
     Select_version(bytes);
     Add_padding_bytes(bytes);
 
-    Add_error_correction_codes(bytes);
-
     auto format_information = Make_format_information();
 
     code.clear();
@@ -26,8 +24,8 @@ std::vector<std::vector<bool>> ronac::Qr_generator::Generate_qr_code(const std::
     is_inmutable.resize( 21 + (std::to_underlying(version) * 4), std::vector<bool>(21 + (std::to_underlying(version) * 4), false) );
 
     Place_finder_patterns_on_matrix();
-    Place_timing_pattern_on_matrix();
     Place_alignment_patterns_on_matrix();
+    Place_timing_pattern_on_matrix();
     Place_most_important_bit_on_matrix();
     Place_format_information_on_matrix(format_information);
 
@@ -74,6 +72,8 @@ void ronac::Qr_generator::Select_version(const std::vector<uint8_t> & bytes)
     {
         if((total_codewords_count_table[ver] - error_correction_codewords_count_table[ver][ std::to_underlying(error_correction_level) ]) >= bytes.size() )
         {
+            std::clog << "Version: " << static_cast<uint32_t>(ver) << '\n';
+
             version = Version{ver};
             return;
         }
@@ -96,27 +96,26 @@ void ronac::Qr_generator::Add_padding_bytes(std::vector<uint8_t> & bytes)
 }
 
 
-void ronac::Qr_generator::Add_error_correction_codes(std::vector<uint8_t> & bytes)
+std::vector<uint8_t> ronac::Qr_generator::Make_error_correction_codes(const std::vector<uint8_t> & bytes)
 {
-    uint16_t error_codes_amount = error_correction_codewords_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
-    uint16_t data_blocks_amount = total_codewords_count_table[std::to_underlying(version)] - error_codes_amount;
+    uint16_t error_codes_amount = error_correction_codewords_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)] / error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+    uint16_t data_blocks_amount = bytes.size();
 
     auto g = G_generator::Generate_G(error_codes_amount);
 
     std::vector<GF_var> buf{};
     buf.reserve(data_blocks_amount + error_codes_amount);
-    bytes.reserve(data_blocks_amount + error_codes_amount);
 
     assert(bytes.size() == data_blocks_amount);
-
-    for(uint16_t i{}; i < error_codes_amount; i++)
-    {
-        bytes.push_back( 0 );
-    }
 
     for(uint16_t i{}; i < bytes.size(); i++)
     {
         buf.push_back( bytes[i] );
+    }
+
+    for(uint16_t i{}; i < error_codes_amount; i++)
+    {
+        buf.push_back( 0 );
     }
 
     for(uint32_t step{}; step < data_blocks_amount; step++)
@@ -135,10 +134,13 @@ void ronac::Qr_generator::Add_error_correction_codes(std::vector<uint8_t> & byte
         }
     }
 
+    std::vector<uint8_t> result{};
     for(uint16_t i{data_blocks_amount}; i < data_blocks_amount + error_codes_amount; i++)
     {
-        bytes[i] = buf[i];
+        result.push_back( buf[i] );
     }
+
+    return result;
 }
 
 std::bitset<15> ronac::Qr_generator::Make_format_information()
@@ -361,7 +363,7 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
 {
     uint32_t blocks_amount = error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
 
-    uint32_t error_code_words_amount = error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+    uint32_t error_code_words_amount = error_correction_codewords_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
 
     uint32_t data_words_amount = total_codewords_count_table[std::to_underlying(version)] - error_code_words_amount;
 
@@ -371,22 +373,45 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
     data_blocks.resize(blocks_amount);
     error_correction_blocks.resize(blocks_amount);
 
-    uint32_t block_id{};
-    for(uint32_t i{}; i < data_words_amount; i++)
-    {
-        data_blocks[block_id].push_back(bytes[i]);
+    uint32_t data_words_for_block = data_words_amount / blocks_amount;
+    int32_t data_words_left = data_words_amount - (data_words_for_block * blocks_amount);
+    uint32_t next_word_id{};
 
-        block_id++;
-        block_id = block_id % blocks_amount;
+    for(uint32_t i{}; i < blocks_amount; i++)
+    {
+        data_blocks[i].resize(data_words_for_block);
     }
 
-    block_id = 0;
-    for(uint32_t i{data_words_amount}; i < data_words_amount + error_code_words_amount; i++)
+    for(int32_t i{data_words_left - 1}; i >= 0; i--)
     {
-        error_correction_blocks[block_id].push_back(bytes[i]);
+        data_blocks[blocks_amount - i - 1].resize(data_words_for_block + 1);
+    }
 
-        block_id++;
-        block_id = block_id % blocks_amount;
+
+    for(uint32_t i{}; i < blocks_amount; i++)
+    {
+        for(uint32_t j{}; j < data_blocks[i].size(); j++)
+        {
+            data_blocks[i][j] = bytes[next_word_id];
+            next_word_id++;
+        }
+    }
+
+    for(uint32_t i{}; i < blocks_amount; i++)
+    {
+        error_correction_blocks[i] = Make_error_correction_codes(data_blocks[i]);
+    }
+
+    std::clog << "Blocks amount: " << blocks_amount << '\n';
+    for(uint32_t i{}; i < blocks_amount; i++)
+    {
+        std::clog << "Block " << i << ": " << data_blocks[i].size() << '\n';
+    }
+
+    std::clog << "Error blocks amount: " << blocks_amount << '\n';
+    for(uint32_t i{}; i < blocks_amount; i++)
+    {
+        std::clog << "Block " << i << ": " << error_correction_blocks[i].size() << '\n';
     }
 
     enum Direction
@@ -405,7 +430,7 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
     int32_t right_y{matrix_size}, right_x{ matrix_size + 1 };
 
     uint32_t byte_index{}, word_count{};
-    block_id = 0;
+    uint32_t block_id = 0;
     current_side = RIGHT;
     while(word_count < data_words_amount)
     {
@@ -468,6 +493,11 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
         {
             byte_index++;
             block_id = 0;
+
+            while(block_id < blocks_amount && data_blocks[block_id].size() <= byte_index)
+            {
+                block_id++;
+            }
         }
     }
 
