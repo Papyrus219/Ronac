@@ -359,6 +359,36 @@ void ronac::Qr_generator::Place_format_information_on_matrix(const std::bitset<1
 
 void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & bytes)
 {
+    uint32_t blocks_amount = error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+
+    uint32_t error_code_words_amount = error_correction_blocks_count_table[std::to_underlying(version)][std::to_underlying(error_correction_level)];
+
+    uint32_t data_words_amount = total_codewords_count_table[std::to_underlying(version)] - error_code_words_amount;
+
+    std::vector<std::vector<uint8_t>> data_blocks{};
+    std::vector<std::vector<uint8_t>> error_correction_blocks{};
+
+    data_blocks.resize(blocks_amount);
+    error_correction_blocks.resize(blocks_amount);
+
+    uint32_t block_id{};
+    for(uint32_t i{}; i < data_words_amount; i++)
+    {
+        data_blocks[block_id].push_back(bytes[i]);
+
+        block_id++;
+        block_id = block_id % blocks_amount;
+    }
+
+    block_id = 0;
+    for(uint32_t i{data_words_amount}; i < data_words_amount + error_code_words_amount; i++)
+    {
+        error_correction_blocks[block_id].push_back(bytes[i]);
+
+        block_id++;
+        block_id = block_id % blocks_amount;
+    }
+
     enum Direction
     {
         UP,
@@ -374,11 +404,12 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
     int32_t matrix_size = code.size();
     int32_t right_y{matrix_size}, right_x{ matrix_size + 1 };
 
-    uint32_t byte_index{};
+    uint32_t byte_index{}, word_count{};
+    block_id = 0;
     current_side = RIGHT;
-    while(byte_index < bytes.size())
+    while(word_count < data_words_amount)
     {
-        std::bitset<8> word = bytes[byte_index];
+        std::bitset<8> word =  data_blocks[block_id][byte_index];
 
         int32_t bit_index{word.size() - 1};
         while(bit_index >= 0)
@@ -431,7 +462,80 @@ void ronac::Qr_generator::Place_bytes_on_matrix(const std::vector<uint8_t> & byt
             }
         }
 
-        byte_index++;
+        word_count++;
+        block_id++;
+        if(block_id == blocks_amount)
+        {
+            byte_index++;
+            block_id = 0;
+        }
+    }
+
+    byte_index = 0;
+    word_count = 0;
+    block_id = 0;
+    while(word_count < error_code_words_amount)
+    {
+        std::bitset<8> word =  error_correction_blocks[block_id][byte_index];
+
+        int32_t bit_index{word.size() - 1};
+        while(bit_index >= 0)
+        {
+            if(right_y >= matrix_size)
+            {
+                current_direction = UP;
+                right_y--;
+                right_x -= 2;
+
+                if(right_x == 6)
+                {
+                    right_x--;
+                }
+            }
+
+            if(right_y < 0)
+            {
+                current_direction = DOWN;
+                right_y++;
+                right_x -= 2;
+
+                if(right_x == 6)
+                {
+                    right_x--;
+                }
+            }
+
+            if(current_side == LEFT)
+            {
+                if(!is_inmutable[right_y][right_x - 1])
+                {
+                    code[right_y][right_x-1] = word[bit_index];
+                    bit_index--;
+                }
+
+                (current_direction == UP)? right_y-- : right_y++;
+                current_side = RIGHT;
+            }
+            else
+            {
+
+                if(!is_inmutable[right_y][right_x])
+                {
+                    code[right_y][right_x] = word[bit_index];
+                    bit_index--;
+                }
+
+                current_side = LEFT;
+            }
+        }
+
+        word_count++;
+        block_id++;
+        if(block_id == blocks_amount)
+        {
+            byte_index++;
+            block_id = 0;
+        }
     }
 }
 

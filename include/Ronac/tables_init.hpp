@@ -61,6 +61,43 @@ constexpr std::array<std::array<uint16_t, std::to_underlying(Error_correction_le
     return result;
 }
 
+static constexpr std::array<std::array<uint16_t, std::to_underlying(Error_correction_level::COUNT)>, std::to_underlying(Version::COUNT)> Make_error_correction_blocks_count_table()
+{
+    std::array<std::array<uint16_t, std::to_underlying(Error_correction_level::COUNT)>, std::to_underlying(Version::COUNT)> result{};
+
+    result[std::to_underlying(Version::V_1)][std::to_underlying(Error_correction_level::LOW)] = 1;
+    result[std::to_underlying(Version::V_1)][std::to_underlying(Error_correction_level::MEDIUM)] = 1;
+    result[std::to_underlying(Version::V_1)][std::to_underlying(Error_correction_level::QUARTER)] = 1;
+    result[std::to_underlying(Version::V_1)][std::to_underlying(Error_correction_level::HIGH)] = 1;
+
+    result[std::to_underlying(Version::V_2)][std::to_underlying(Error_correction_level::LOW)] = 1;
+    result[std::to_underlying(Version::V_2)][std::to_underlying(Error_correction_level::MEDIUM)] = 1;
+    result[std::to_underlying(Version::V_2)][std::to_underlying(Error_correction_level::QUARTER)] = 1;
+    result[std::to_underlying(Version::V_2)][std::to_underlying(Error_correction_level::HIGH)] = 1;
+
+    result[std::to_underlying(Version::V_3)][std::to_underlying(Error_correction_level::LOW)] = 1;
+    result[std::to_underlying(Version::V_3)][std::to_underlying(Error_correction_level::MEDIUM)] = 1;
+    result[std::to_underlying(Version::V_3)][std::to_underlying(Error_correction_level::QUARTER)] = 2;
+    result[std::to_underlying(Version::V_3)][std::to_underlying(Error_correction_level::HIGH)] = 2;
+
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::LOW)] = 1;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::MEDIUM)] = 2;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::QUARTER)] = 2;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::HIGH)] = 4;
+
+    result[std::to_underlying(Version::V_5)][std::to_underlying(Error_correction_level::LOW)] = 1;
+    result[std::to_underlying(Version::V_5)][std::to_underlying(Error_correction_level::MEDIUM)] = 2;
+    result[std::to_underlying(Version::V_5)][std::to_underlying(Error_correction_level::QUARTER)] = 4;
+    result[std::to_underlying(Version::V_5)][std::to_underlying(Error_correction_level::HIGH)] = 4;
+
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::LOW)] = 2;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::MEDIUM)] = 4;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::QUARTER)] = 4;
+    result[std::to_underlying(Version::V_4)][std::to_underlying(Error_correction_level::HIGH)] = 4;
+
+    return result;
+}
+
 constexpr std::array<Align_pattern_info, std::to_underlying(Version::COUNT)> Make_align_patterns_info_table()
 {
     std::array<Align_pattern_info, std::to_underlying(Version::COUNT)> result{};

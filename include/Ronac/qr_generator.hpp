@@ -55,6 +55,8 @@ private:
 
     static constexpr std::array<std::array<uint16_t, std::to_underlying(Error_correction_level::COUNT)>, std::to_underlying(Version::COUNT)> error_correction_codewords_count_table = Make_error_correction_codewords_count_table();
 
+    static constexpr std::array<std::array<uint16_t, std::to_underlying(Error_correction_level::COUNT)>, std::to_underlying(Version::COUNT)> error_correction_blocks_count_table = Make_error_correction_blocks_count_table();
+
     static constexpr std::array<Align_pattern_info, std::to_underlying(Version::COUNT)> align_patterns_info_table = Make_align_patterns_info_table();
 };
 
